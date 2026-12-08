@@ -1,0 +1,182 @@
+/*
+ * AI Chatbot + AI Calling admin pages (copied from Moksha Voyage): their colour tokens (bg-surface-card,
+ * text-text-primary, bg-accent…), SweetAlert2 look, and their dashboard typography — scoped to .voyage-admin
+ * (the wrapper in app/chatbot/layout.tsx and app/calling/layout.tsx) so the other Ensis pages are unchanged.
+ */
+:root {
+  /* Neutral surface scale — cool gray, pairs with the navy brand */
+  --surface-bg: #f4f6fa;
+  --surface-card: #ffffff;
+  --surface-sunken: #eef2f7;
+  --surface-border: #e2e7ef;
+
+  /* Text */
+  --text-primary: #0f1d3a;
+  --text-secondary: #5b6680;
+  /* Kept at 4.5:1 on white so small labels and hints stay readable */
+  --text-muted: #6a7489;
+
+  /* Brand accent — Moksha Voyage navy (logo waves) */
+  --accent: #0b2a6b;
+  --accent-hover: #081c4e;
+  --accent-soft: #eaf1fb;
+
+  /* Sidebar/topbar/footer chrome — the website's navy (#002760 / #081c4e) with its gold (#f8c230) as the highlight */
+  --sidebar-bg: #081c4e;
+  --sidebar-bg-active: #002760;
+  --sidebar-text: #e6edf8;
+  --sidebar-text-active: #ffffff;
+  --sidebar-accent: #f8c230;
+  --sidebar-accent-soft: #0b2a6b;
+  --sidebar-border: #0b2a6b;
+
+  /* Status colors used across badges (bookings, payments, donations) */
+  --status-pending-bg: #fef3c7;
+  --status-pending-text: #92400e;
+  --status-confirmed-bg: #dbeafe;
+  --status-confirmed-text: #1e40af;
+  --status-progress-bg: #ede9fe;
+  --status-progress-text: #5b21b6;
+  --status-success-bg: #dcfce7;
+  --status-success-text: #166534;
+  --status-danger-bg: #fee2e2;
+  --status-danger-text: #991b1b;
+  --status-neutral-bg: #f1f0ed;
+  --status-neutral-text: #57534e;
+}
+
+@theme inline {
+  --color-surface-bg: var(--surface-bg);
+  --color-surface-card: var(--surface-card);
+  --color-surface-sunken: var(--surface-sunken);
+  --color-surface-border: var(--surface-border);
+  --color-text-primary: var(--text-primary);
+  --color-text-secondary: var(--text-secondary);
+  --color-text-muted: var(--text-muted);
+  --color-accent: var(--accent);
+  --color-accent-hover: var(--accent-hover);
+  --color-accent-soft: var(--accent-soft);
+
+  --color-sidebar-bg: var(--sidebar-bg);
+  --color-sidebar-bg-active: var(--sidebar-bg-active);
+  --color-sidebar-text: var(--sidebar-text);
+  --color-sidebar-text-active: var(--sidebar-text-active);
+  --color-sidebar-accent: var(--sidebar-accent);
+  --color-sidebar-accent-soft: var(--sidebar-accent-soft);
+  --color-sidebar-border: var(--sidebar-border);
+
+  --color-status-pending-bg: var(--status-pending-bg);
+  --color-status-pending-text: var(--status-pending-text);
+  --color-status-confirmed-bg: var(--status-confirmed-bg);
+  --color-status-confirmed-text: var(--status-confirmed-text);
+  --color-status-progress-bg: var(--status-progress-bg);
+  --color-status-progress-text: var(--status-progress-text);
+  --color-status-success-bg: var(--status-success-bg);
+  --color-status-success-text: var(--status-success-text);
+  --color-status-danger-bg: var(--status-danger-bg);
+  --color-status-danger-text: var(--status-danger-text);
+  --color-status-neutral-bg: var(--status-neutral-bg);
+  --color-status-neutral-text: var(--status-neutral-text);
+}
+
+/* Dashboard typography (Moksha Voyage), only inside the chatbot / calling pages */
+.voyage-admin {
+  background: var(--surface-bg);
+  color: var(--text-primary);
+  font-family: var(--font-inter), ui-sans-serif, system-ui, sans-serif;
+}
+.voyage-admin *,
+.voyage-admin *::before,
+.voyage-admin *::after,
+.voyage-admin :is(h1, h2, h3, h4, h5, h6, th, td, dt, dd, button, input, select, textarea) {
+  font-weight: 400;
+}
+.voyage-admin :is(strong, b, .font-bold, .font-semibold, .font-medium) {
+  font-weight: 600 !important;
+}
+
+/* Prevent SweetAlert2 from zooming or shifting background */
+html.swal2-shown, body.swal2-shown, html.swal2-height-auto, body.swal2-height-auto {
+  height: 100% !important;
+  overflow: hidden !important;
+  padding-right: 0px !important;
+}
+.swal2-container {
+  overflow-y: auto !important;
+}
+.swal2-popup {
+  background: #1e2433 !important;
+  color: #e2e8f0 !important;
+  border-radius: 14px !important;
+  border: 1px solid rgba(255, 255, 255, 0.12) !important;
+  box-shadow: 0 20px 45px rgba(0, 0, 0, 0.5) !important;
+}
+.swal2-popup.swal2-toast,
+.swal-toast-popup,
+.swal2-popup.swal-toast-popup,
+div:where(.swal2-container) .swal2-popup.swal2-toast,
+div:where(.swal2-container) .swal-toast-popup {
+  box-shadow: none !important;
+  -webkit-box-shadow: none !important;
+  filter: none !important;
+  border: 1px solid rgba(255, 255, 255, 0.15) !important;
+}
+.swal2-title {
+  color: #ffffff !important;
+  font-weight: 700 !important;
+}
+.swal2-html-container {
+  color: #cbd5e1 !important;
+}
+
+/* Compact dialogs (alerts / confirms) — the library defaults are oversized for the admin.
+   Toasts keep their own size. */
+.swal2-popup:not(.swal2-toast) {
+  width: min(22rem, calc(100vw - 32px)) !important;
+  padding: 0.9rem 1rem 1rem !important;
+  border-radius: 12px !important;
+}
+/* the icon and its tick / cross are sized in em, so its font-size scales all of it (5em → 2.75rem) */
+.swal2-popup:not(.swal2-toast) .swal2-icon {
+  font-size: 0.55rem !important;
+  margin: 0.5rem auto 0.25rem !important;
+}
+.swal2-popup:not(.swal2-toast) .swal2-title {
+  padding: 0.35rem 0.5rem 0 !important;
+  font-size: 1.05rem !important;
+  line-height: 1.35 !important;
+}
+.swal2-popup:not(.swal2-toast) .swal2-html-container {
+  margin: 0.35rem 0.5rem 0 !important;
+  font-size: 0.82rem !important;
+  line-height: 1.45 !important;
+}
+.swal2-popup:not(.swal2-toast) .swal2-actions {
+  margin: 0.85rem auto 0 !important;
+  gap: 0.4rem;
+}
+.swal2-popup:not(.swal2-toast) .swal2-styled {
+  margin: 0 !important;
+  padding: 0.4rem 1rem !important;
+  font-size: 0.8rem !important;
+  border-radius: 7px !important;
+}
+.swal2-popup:not(.swal2-toast) .swal2-input,
+.swal2-popup:not(.swal2-toast) .swal2-textarea,
+.swal2-popup:not(.swal2-toast) .swal2-select {
+  margin: 0.6rem 0.25rem 0 !important;
+  font-size: 0.82rem !important;
+}
+.swal2-popup:not(.swal2-toast) .swal2-input {
+  height: 2.2rem !important;
+}
+.swal2-popup:not(.swal2-toast) .swal2-validation-message {
+  margin: 0.5rem 0 0 !important;
+  font-size: 0.75rem !important;
+}
+.swal2-popup:not(.swal2-toast) .swal2-close {
+  font-size: 1.6rem !important;
+}
+.swal2-popup:not(.swal2-toast) .swal2-timer-progress-bar-container {
+  border-radius: 0 0 12px 12px;
+}

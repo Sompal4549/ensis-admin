@@ -1,4 +1,5 @@
 @import "tailwindcss";
+@import "../voyage/styles/voyage-theme.css";
 
 :root {
   --background: #f8fafc;

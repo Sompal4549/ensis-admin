@@ -42,6 +42,13 @@ import {
   List,
   Receipt,
 } from "lucide-react";
+// AI Chatbot + AI Calling menus (pages copied from Moksha Voyage)
+import {
+  Bot, ShieldBan, MessagesSquare, UserCheck, UserCog, BrainCircuit, BarChart3, IndianRupee, Coins, Settings2,
+  AudioLines, KeyRound, KeySquare, Workflow, UsersRound, BellRing, MessageCircle, PhoneCall, Headset, BookOpen,
+  Router as RouterIcon, Hash, PhoneIncoming, PhoneOutgoing, ListChecks, PieChart, ClipboardList, Mic,
+  PhoneForwarded, Network,
+} from "lucide-react";
 import { LoginForm, useAuth } from "@/components/auth/AuthContext";
 import sidebarBg from "@/assets/sidebarbg.webp";
 import UserManagementModal from "./UserManagementModal";
@@ -279,6 +286,63 @@ const NAV_ITEMS: NavItem[] = [
   { label: "Enquaries", path: "/enquries", icon: <UserRoundCog size={16} /> },
   { label: "Applications", path: "/applications", icon: <UserRoundCog size={16} /> },
   { label: "Reviews Management", path:"/reviews-page", icon:<CheckCircle size={16}/>},
+  {
+    label: "AI Chatbot",
+    icon: <Bot size={18} />,
+    children: [
+      { label: "Chatbot Overview", path: "/chatbot/overview", icon: <Bot size={14} className="text-gray-400" /> },
+      { label: "Chat Visitors", path: "/chatbot/visitors", icon: <ShieldBan size={14} className="text-gray-400" /> },
+      { label: "Chat Conversations", path: "/chatbot/conversations", icon: <MessagesSquare size={14} className="text-gray-400" /> },
+      { label: "Chatbot Leads", path: "/chatbot/leads", icon: <UserCheck size={14} className="text-gray-400" /> },
+      { label: "Chatbot Manager", path: "/chatbot/manager", icon: <UserCog size={14} className="text-gray-400" /> },
+      { label: "AI Training", path: "/chatbot/training", icon: <BrainCircuit size={14} className="text-gray-400" /> },
+      { label: "Reports", path: "/chatbot/reports", icon: <BarChart3 size={14} className="text-gray-400" /> },
+      { label: "Chatbot Usage", path: "/chatbot/usage", icon: <IndianRupee size={14} className="text-gray-400" /> },
+      { label: "Cost Analytics", path: "/chatbot/costs", icon: <Coins size={14} className="text-gray-400" /> },
+      { label: "Chatbot Settings", path: "/chatbot/settings", icon: <Settings2 size={14} className="text-gray-400" /> },
+      { label: "Voice Studio", path: "/chatbot/voice", icon: <AudioLines size={14} className="text-gray-400" /> },
+      { label: "Service Keys & Credits", path: "/chatbot/keys", icon: <KeyRound size={14} className="text-gray-400" /> },
+      { label: "Cartesia Keys", path: "/chatbot/cartesia-keys", icon: <KeySquare size={14} className="text-gray-400" /> },
+      { label: "Demo Bot", path: "/chatbot/demo", icon: <Workflow size={14} className="text-gray-400" /> },
+      { label: "Voice Separation", path: "/chatbot/voices", icon: <UsersRound size={14} className="text-gray-400" /> },
+      { label: "Off-topic Alerts", path: "/chatbot/alerts", icon: <BellRing size={14} className="text-gray-400" /> },
+      { label: "WhatsApp Templates", path: "/chatbot/whatsapp-templates", icon: <MessageCircle size={14} className="text-gray-400" /> },
+    ],
+  },
+  {
+    label: "AI Calling",
+    icon: <PhoneCall size={18} />,
+    children: [
+      { label: "Calling Overview", path: "/calling/overview", icon: <PhoneCall size={14} className="text-gray-400" /> },
+      { label: "Voice Agents", path: "/calling/agents", icon: <Headset size={14} className="text-gray-400" /> },
+      { label: "Knowledge Base", path: "/calling/knowledge", icon: <BookOpen size={14} className="text-gray-400" /> },
+      { label: "Telephony", path: "/calling/telephony", icon: <RouterIcon size={14} className="text-gray-400" /> },
+      { label: "Phone Numbers", path: "/calling/numbers", icon: <Hash size={14} className="text-gray-400" /> },
+      { label: "Inbound Calls", path: "/calling/inbound", icon: <PhoneIncoming size={14} className="text-gray-400" /> },
+      { label: "Outbound Calls", path: "/calling/outbound", icon: <PhoneOutgoing size={14} className="text-gray-400" /> },
+      {
+        label: "Bulk Calling",
+        icon: <ListChecks size={14} className="text-gray-400" />,
+        children: [
+          { label: "Overview", path: "/calling/bulk/overview", icon: <PieChart size={14} className="text-gray-400" /> },
+          { label: "Calling Lists", path: "/calling/campaigns", icon: <ListChecks size={14} className="text-gray-400" /> },
+          { label: "Call Results", path: "/calling/bulk/calls", icon: <ClipboardList size={14} className="text-gray-400" /> },
+          { label: "Recordings", path: "/calling/bulk/recordings", icon: <Mic size={14} className="text-gray-400" /> },
+          { label: "How it works", path: "/calling/bulk/flow", icon: <Workflow size={14} className="text-gray-400" /> },
+        ],
+      },
+      { label: "Call Details", path: "/calling/calls", icon: <ScrollText size={14} className="text-gray-400" /> },
+      { label: "Call Conversations", path: "/calling/conversations", icon: <MessagesSquare size={14} className="text-gray-400" /> },
+      { label: "Caller History", path: "/calling/callers", icon: <UsersRound size={14} className="text-gray-400" /> },
+      { label: "Call Recordings", path: "/calling/recordings", icon: <Mic size={14} className="text-gray-400" /> },
+      { label: "Phone Leads & Callbacks", path: "/calling/leads", icon: <UserCheck size={14} className="text-gray-400" /> },
+      { label: "API Keys", path: "/calling/api-keys", icon: <KeyRound size={14} className="text-gray-400" /> },
+      { label: "Calling Reports", path: "/calling/reports", icon: <BarChart3 size={14} className="text-gray-400" /> },
+      { label: "Transfer Team", path: "/calling/team", icon: <PhoneForwarded size={14} className="text-gray-400" /> },
+      { label: "Team Structure", path: "/calling/structure", icon: <Network size={14} className="text-gray-400" /> },
+      { label: "Calling Settings", path: "/calling/settings", icon: <Settings2 size={14} className="text-gray-400" /> },
+    ],
+  },
   {
     label: "Leads",
     icon: <Flame size={18} />,

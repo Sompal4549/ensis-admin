@@ -1,0 +1,585 @@
+"use client";
+
+import { useCallback, useContext, useEffect, useImperativeHandle, useMemo, useState, type Ref } from "react";
+import { chatbotManagerApi } from "@/voyage/lib/chatbotManagerApi";
+import { BookOpen, Check, FlaskConical, History, Info, MessageCircleQuestion, Pencil, Plus, Search, Send, Trash2, Undo2 } from "lucide-react";
+import {
+  BotAvatar,
+  ConfirmDialog,
+  DragHandle,
+  Select,
+  cardClass,
+  CardTitle,
+  cardHead,
+  inputClass as baseInput,
+  reorder,
+  useReorder,
+  type ConfirmOptions,
+  type Notify,
+  type TabHandle, ManagerStoreContext, useDraftSection, useSyncSection } from "./managerUi";
+import ReviewQuestionModal, { type ReviewItem } from "./ReviewQuestionModal";
+import AnswerPopup from "./AnswerPopup";
+
+/*
+ * "Questions & Answers" tab of the Chatbot Manager. Answers are saved to the draft on the
+ * server; once published, "Approved" answers are what Swati answers with. The review
+ * queue lists real questions the bot could not answer, and "Test Reply" asks the real bot.
+ */
+
+// ─── Sample data ─────────────────────────────────────────────────────────────
+
+const TOPICS = ["Immediate Help", "Clinic Setup", "Therapies", "Delivery & Export", "Products & Pricing", "Pre-Booking", "General Information"] as const;
+export type Topic = (typeof TOPICS)[number];
+
+const STATUSES = ["Approved", "Draft", "Needs Review"] as const;
+export type Status = (typeof STATUSES)[number];
+
+const NEXT_ACTIONS = ["None", "Open Website Page", "Show Options", "Open Form", "Talk to Team"] as const;
+export type NextAction = (typeof NEXT_ACTIONS)[number];
+
+export type Answer = {
+  id: number;
+  question: string;
+  topic: Topic;
+  status: Status;
+  phrases: string[];
+  answer: { en: string; hi: string };
+  nextAction: NextAction;
+  nextTarget: string;
+  // A question visitors asked that the AI answered, added by the server for review (its review key)
+  key?: string;
+};
+
+const INITIAL_ANSWERS: Answer[] = [
+  { id: 1, question: "What do you make?", topic: "Products & Pricing", status: "Needs Review", phrases: [], answer: { en: "We make Ayurvedic and Panchkarma therapy equipment and spa furniture.", hi: "Hum Ayurvedic aur Panchkarma therapy equipment aur spa furniture banate hain." }, nextAction: "Talk to Team", nextTarget: "Sales Team" },
+  { id: 2, question: "Can you set up a full clinic?", topic: "Clinic Setup", status: "Needs Review", phrases: [], answer: { en: "Yes, we set up Ayurvedic clinics and wellness centres on a turnkey basis.", hi: "Ji, hum Ayurvedic clinic aur wellness centre ka poora setup karte hain." }, nextAction: "Talk to Team", nextTarget: "Sales Team" },
+];
+
+const PAGES = ["Products", "Solutions", "Turnkey Setup", "Projects & Clients", "Consultancy", "Contact Us"];
+
+/** Choices for the second "Optional Next Action" dropdown, per action (sample lists) */
+const TARGETS: Record<NextAction, string[]> = {
+  None: ["—"],
+  "Open Website Page": PAGES,
+  "Show Options": ["Services", "Therapies", "Products & Pricing", "More Help"],
+  "Open Form": ["Quotation Request", "Callback Request", "Product Enquiry"],
+  "Talk to Team": ["Sales Team", "Product Team", "Dispatch Team", "Team Lead"],
+};
+
+/** What an answer needs before it can be saved; returns the first problem or "" (an answer in English or हिंदी: the
+    AI's answer to a visitor's question is often in Hindi only, and the bot uses whichever is written) */
+const hasAnswer = (a: Answer) => Boolean(a.answer.en.trim() || a.answer.hi.trim());
+const problemWith = (a: Answer) => (!a.question.trim() ? "Add the question." : !hasAnswer(a) ? "Write the approved answer (English or हिंदी)." : "");
+
+/** Questions the bot could not answer (sample). `awaiting` = sent to the team for confirmation */
+type QueueItem = Omit<ReviewItem, "topic"> & { topic: Topic; action: "Add Answer" | "Review"; awaiting?: boolean; /** server key of the question */ key?: string };
+
+/** Best-guess topic for a visitor's question */
+const guessTopic = (q: string): Topic => {
+  const t = q.toLowerCase();
+  if (/passed away|expired|death|died|guzar|nidhan|urgent|emergency|turant/.test(t)) return "Immediate Help";
+  if (/package|sewa|samman|sankalp|price|cost|kitna/.test(t)) return "Products & Pricing";
+  if (/pre-?book|advance|pre-?plan/.test(t)) return "Pre-Booking";
+  if (/repatriat|international|abroad|videsh|\buk\b|london|airline|flight/.test(t)) return "Delivery & Export";
+  if (/asthi|visarjan|pind|tarpan|shra(d|dd)h|terahvi|barsi|pandit|puja|pooja|ritual|bhoj/.test(t)) return "Therapies";
+  if (/cremat|antim|sanskar|funeral|mortuary|freezer|ambulance|hearse|transport/.test(t)) return "Clinic Setup";
+  return "General Information";
+};
+
+const STATUS_PILL: Record<Status, string> = {
+  Approved: "bg-[#e6f6ea] text-[#15803d] [&>i]:bg-[#16a34a]",
+  Draft: "bg-[#f1f3f5] text-[#475569] [&>i]:bg-[#94a3b8]",
+  "Needs Review": "bg-[#fdf3e1] text-[#d97706] [&>i]:bg-[#f59e0b]",
+};
+
+const StatusPill = ({ status }: { status: Status }) => (
+  <span className={`inline-flex h-[28px] items-center gap-[9px] rounded-[6px] px-[11px] text-[12.2px] ${STATUS_PILL[status]}`}>
+    <i className="h-[9px] w-[9px] rounded-full" />
+    {status}
+  </span>
+);
+
+/* The answers table: the question takes the room left, the actions (approve or disapprove, edit, remove) a fixed width */
+const TABLE_COLUMNS = "grid-cols-[36px_minmax(0,1fr)_150px_148px_108px]";
+// An exceptionally long question shows its first lines, with "Show more" to open the rest in place
+const LONG_QUESTION = 160;
+
+/** A question in full in its row: wrapped over as many lines as it needs (Hindi, English and Hinglish alike), never cut
+    with "…", its whole text also as the tooltip; an exceptionally long one opens and closes in place */
+function QuestionCell({ text }: { text: string }) {
+  const [open, setOpen] = useState(false);
+  const long = text.length > LONG_QUESTION;
+  return (
+    <span className="min-w-0 py-[7px] pr-[12px] text-[#0f172a]" title={text}>
+      <span className={`whitespace-normal leading-[1.5] [overflow-wrap:anywhere] ${long && !open ? "line-clamp-3" : "block"}`}>{text}</span>
+      {long && (
+        <button
+          type="button"
+          onClick={(e) => {
+            e.stopPropagation();
+            setOpen(!open);
+          }}
+          aria-expanded={open}
+          className="mt-[1px] text-[11.2px] font-medium text-[#134698] hover:underline"
+        >
+          {open ? "Show less" : "Show more"}
+        </button>
+      )}
+    </span>
+  );
+}
+const ACTION_BUTTON = "grid h-[30px] w-[30px] place-items-center rounded-[7px] border transition";
+
+/* Slightly tighter fields than the Buttons tab, so this tab fits in the same height */
+const inputClass = `${baseInput} !h-[34px]`;
+const labelClass = "mb-[4px] block text-[12.2px] text-[#334155]";
+const fieldSelect = "!h-[34px] !text-[12.2px]";
+
+// ─── Tab ─────────────────────────────────────────────────────────────────────
+
+type Props = { onChange: () => void; onOpenHistory: () => void; notify: Notify; ref?: Ref<TabHandle> };
+
+export default function QuestionsAnswersTab({ onChange, onOpenHistory, notify, ref }: Props) {
+  // Saved draft from the server; the sample answers only until this section is first saved
+  const savedAnswers = useDraftSection<Answer[]>("answers");
+  const [answers, setAnswers] = useState<Answer[]>(savedAnswers ?? INITIAL_ANSWERS);
+  useSyncSection("answers", answers);
+  // Never saved yet: store the starting answers so the bot knows the approved ones too
+  const store = useContext(ManagerStoreContext);
+  useEffect(() => {
+    if (savedAnswers === undefined) store?.save("answers", INITIAL_ANSWERS);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+  const [search, setSearch] = useState("");
+  const [topicFilter, setTopicFilter] = useState<"All Topics" | Topic>("All Topics");
+  const [statusFilter, setStatusFilter] = useState<"All Status" | Status>("All Status");
+  const [confirm, setConfirm] = useState<ConfirmOptions | null>(null);
+  const closeConfirm = useCallback(() => setConfirm(null), []);
+  // Questions the live bot could not answer (from saved chats)
+  const [queue, setQueue] = useState<QueueItem[]>([]);
+  useEffect(() => {
+    let alive = true;
+    chatbotManagerApi
+      .review()
+      .then((items) => {
+        if (!alive) return;
+        setQueue(
+          items.map((r, i) => ({
+            id: i + 1,
+            key: r.key,
+            question: r.question,
+            topic: guessTopic(r.question),
+            action: "Add Answer",
+            asked: r.asked,
+            owner: "Sales Team",
+            visitorMessage: r.visitorMessage,
+            botReply: r.botReply,
+          }))
+        );
+      })
+      .catch(() => undefined);
+    return () => {
+      alive = false;
+    };
+  }, []);
+  // Queue item whose "Review Question" popup is open
+  const [reviewId, setReviewId] = useState<number | null>(null);
+  const reviewing = queue.find((x) => x.id === reviewId) ?? null;
+  const [test, setTest] = useState({ question: "Antim sanskar ke liye kya karna hoga?", language: "Hinglish" });
+  const [result, setResult] = useState<{ text: string; source: string } | null>(null);
+  const [testing, setTesting] = useState(false);
+
+  const q = search.trim().toLowerCase();
+  const rows = answers.filter(
+    (a) =>
+      (!q || a.question.toLowerCase().includes(q) || a.phrases.some((p) => p.toLowerCase().includes(q))) &&
+      (topicFilter === "All Topics" || a.topic === topicFilter) &&
+      (statusFilter === "All Status" || a.status === statusFilter)
+  );
+
+  const counts = (status: Status) => answers.filter((a) => a.status === status).length;
+
+  /* A question opened in its popup (its row, ✎, "Add Answer", or an answer added from the review queue): edited there,
+     written again with AI, saved or approved. One not in the list yet is a new one. */
+  const [popup, setPopup] = useState<Answer | null>(null);
+  const popupIsNew = Boolean(popup && !answers.some((a) => a.id === popup.id));
+  const openPopup = (a: Answer) => setPopup(a);
+  /** A new question, opened in the popup */
+  const startNew = (question = "", topic: Topic = "General Information", status: Status = "Draft") =>
+    setPopup({
+      id: Math.max(0, ...answers.map((a) => a.id)) + 1,
+      question,
+      topic,
+      status,
+      phrases: [],
+      answer: { en: "", hi: "" },
+      nextAction: "None",
+      nextTarget: TARGETS.None[0],
+    });
+
+  /* Approves a row's answer in one click: saved Approved, which also puts it in AI Training → Knowledge (the server keeps
+     a note of each approved answer), and the bot uses it from then on. Incomplete: it opens in the popup to finish. */
+  const approve = (a: Answer) => {
+    const issue = problemWith(a);
+    if (issue) {
+      setPopup(a);
+      notify(`${issue} Then approve it.`, { tone: "error" });
+      return;
+    }
+    const done: Answer = { ...a, question: a.question.trim(), status: "Approved" };
+    setAnswers((prev) => prev.map((x) => (x.id === done.id ? done : x)));
+    onChange();
+    notify(`Approved — “${done.question}” is saved in AI Training → Knowledge, and Swati answers with it`);
+  };
+
+  // Answers are saved as they change (in the popup): the page's Save Draft has nothing of this tab's left to save
+  useImperativeHandle(ref, () => ({ save: () => notify("Draft saved — no new answer changes") }));
+
+  /** Removes an answer, after asking: an approved one leaves AI Training → Knowledge too */
+  const remove = (target: Answer) => {
+    setConfirm({
+      title: "Remove this answer?",
+      body: `“${target.question}” will no longer be used by Swati${target.status === "Approved" ? ", and it is taken out of AI Training → Knowledge now" : ""}.`,
+      confirmLabel: "Remove Answer",
+      danger: true,
+      run: () => {
+        const index = answers.findIndex((a) => a.id === target.id);
+        const rest = answers.filter((a) => a.id !== target.id);
+        setAnswers(rest);
+        onChange();
+        // A visitor question the server added: it is not offered again, nor its other wordings (one at a time: each
+        // request saves the whole list)
+        if (target.key)
+          void [target.key, ...target.phrases].reduce<Promise<unknown>>(
+            (prev, key) => prev.then(() => chatbotManagerApi.dismissReview(key).catch(() => undefined)),
+            Promise.resolve()
+          );
+        notify("Answer removed", { undo: () => setAnswers((prev) => [...prev.slice(0, index), target, ...prev.slice(index)]) });
+      },
+    });
+  };
+
+  /** Takes a row's approval back: back to Needs Review, and out of AI Training → Knowledge */
+  const disapprove = (a: Answer) => {
+    const done: Answer = { ...a, status: "Needs Review" };
+    setAnswers((prev) => prev.map((x) => (x.id === done.id ? done : x)));
+    onChange();
+    notify(`Disapproved — “${done.question}” is out of AI Training → Knowledge, and Swati no longer answers with it`);
+  };
+
+  /** The popup's answer saved as it is, approved, or taken back to review; a problem to show, or "" */
+  const savePopup = (edited: Answer, action?: "approve" | "disapprove") => {
+    const done: Answer = {
+      ...edited,
+      question: edited.question.trim(),
+      status: action === "approve" ? "Approved" : action === "disapprove" ? "Needs Review" : edited.status,
+    };
+    const issue = problemWith(done);
+    if (issue) return issue;
+    setAnswers((prev) => (prev.some((x) => x.id === done.id) ? prev.map((x) => (x.id === done.id ? done : x)) : [...prev, done]));
+    onChange();
+    notify(
+      action === "approve"
+        ? `Approved — “${done.question}” is saved in AI Training → Knowledge, and Swati answers with it`
+        : action === "disapprove"
+          ? `Disapproved — “${done.question}” is out of AI Training → Knowledge, and Swati no longer answers with it`
+          : `Answer saved — “${done.question}”`
+    );
+    setPopup(null);
+    return "";
+  };
+
+  const rowIds = useMemo(() => answers.map((a) => a.id), [answers]);
+  const drag = useReorder(rowIds, (from, to) => {
+    setAnswers((prev) => reorder(prev, from, to));
+    onChange();
+  });
+
+  /** Asks the real bot with the draft (saved, unpublished) answers and knowledge */
+  const runTest = () => {
+    const question = test.question.trim();
+    if (!question || testing) return;
+    setTesting(true);
+    setResult({ text: "Swati is thinking…", source: "Draft (saved, not yet published)" });
+    chatbotManagerApi
+      .test({ question, language: test.language === "Hindi" ? "हिंदी" : test.language, mode: "draft" })
+      .then((r) =>
+        setResult({
+          text: r.text,
+          source: r.found ? "AI reply from approved answers & knowledge (draft)" : "No verified answer — this question will appear in Questions Needing Review",
+        })
+      )
+      .catch((e: Error) => setResult({ text: e.message || "The AI could not reply. Please try again.", source: "Error" }))
+      .finally(() => setTesting(false));
+  };
+
+  return (
+    <div className="grid h-full grid-cols-1 xl:grid-cols-[minmax(0,1.6fr)_minmax(0,1fr)] gap-[15px]">
+      <ConfirmDialog confirm={confirm} onClose={closeConfirm} />
+      <AnswerPopup
+        key={popup ? `answer-${popup.id}-${popupIsNew ? "new" : "saved"}` : "answer-closed"}
+        answer={popup}
+        isNew={popupIsNew}
+        topics={TOPICS}
+        nextActions={NEXT_ACTIONS}
+        targets={TARGETS}
+        onClose={() => setPopup(null)}
+        onSave={savePopup}
+        onDelete={(a) => {
+          setPopup(null);
+          remove(a);
+        }}
+      />
+      <ReviewQuestionModal
+        key={`review-${reviewId ?? "closed"}`}
+        item={reviewing}
+        onClose={() => setReviewId(null)}
+        onSave={({ en, hi }) => {
+          if (!reviewing) return;
+          // The verified answer becomes a draft entry in the knowledge list
+          const id = Math.max(0, ...answers.map((a) => a.id)) + 1;
+          const entry: Answer = {
+            id,
+            question: reviewing.question,
+            topic: reviewing.topic,
+            status: "Draft",
+            phrases: [],
+            answer: { en, hi },
+            nextAction: "None",
+            nextTarget: PAGES[0],
+          };
+          setAnswers((prev) => [...prev, entry]);
+          setPopup(entry);
+          setQueue((prev) => prev.filter((x) => x.id !== reviewing.id));
+          // Answered: it no longer comes back in the queue
+          if (reviewing.key) chatbotManagerApi.dismissReview(reviewing.key).catch(() => undefined);
+          setReviewId(null);
+          onChange();
+          notify("Answer added as a draft — review and approve it");
+        }}
+        onNeedsConfirmation={() => {
+          setQueue((prev) => prev.map((x) => (x.id === reviewId ? { ...x, awaiting: true } : x)));
+          setReviewId(null);
+          notify("Sent to the team for confirmation");
+        }}
+      />
+      {/* ── Left: knowledge base (each question opens in its popup) ── */}
+      <div className={`${cardClass} flex flex-col px-[16px] pb-[10px] pt-[8px]`}>
+        <div className={`${cardHead} -mx-[16px] -mt-[8px]`}>
+          <CardTitle icon={BookOpen} title="Knowledge & Answers" sub="Approved answers are given at once" />
+          <button
+            type="button"
+            onClick={() => startNew()}
+            className="inline-flex h-[32px] items-center gap-[9px] rounded-[7px] border border-[#9db4d6] bg-white px-[18px] text-[12.2px] font-medium text-[#0A2B5E] transition hover:bg-[#f4f7fb]"
+          >
+            <Plus className="h-[18px] w-[18px]" /> Add Answer
+          </button>
+        </div>
+
+        <div className="mt-[6px] flex items-center gap-[12px]">
+          <label className="relative w-[334px]">
+            <Search className="pointer-events-none absolute left-[14px] top-1/2 h-[17px] w-[17px] -translate-y-1/2 text-[#475569]" />
+            <input value={search} onChange={(e) => setSearch(e.target.value)} placeholder="Search question or keyword..." className={`${inputClass} !pl-[42px] !text-[12.2px]`} />
+          </label>
+          <Select value={topicFilter} options={["All Topics", ...TOPICS] as const} onChange={setTopicFilter} label="Topic" className="w-[160px]" selectClassName="!h-[34px]" />
+          <Select value={statusFilter} options={["All Status", ...STATUSES] as const} onChange={setStatusFilter} label="Status" className="w-[160px]" selectClassName="!h-[34px]" />
+        </div>
+
+        <div className="mt-[6px] flex items-center gap-[10px]">
+          {STATUSES.map((name) => (
+            <button
+              key={name}
+              type="button"
+              onClick={() => setStatusFilter(statusFilter === name ? "All Status" : name)}
+              aria-pressed={statusFilter === name}
+              title={statusFilter === name ? "Show all statuses" : `Show only ${name}`}
+              className={`h-[28px] rounded-[6px] border px-[14px] text-[12.2px] transition ${
+                statusFilter === name ? "border-[#0A2B5E] bg-[#0A2B5E] font-medium text-white" : "border-[#d6dae0] bg-white text-[#0f172a] hover:border-[#0A2B5E]"
+              }`}
+            >
+              {name} ({counts(name)})
+            </button>
+          ))}
+        </div>
+
+        {/* Answers table */}
+        <div className="mt-[6px] overflow-hidden rounded-[8px] border border-[#eef0f2]">
+          <div className={`grid ${TABLE_COLUMNS} items-center bg-[#f7f8fa] px-[2px] py-[5px] text-[12.2px] text-[#475569]`}>
+            <span />
+            <span>Question</span>
+            <span>Topic</span>
+            <span>Status</span>
+            <span className="text-center">Actions</span>
+          </div>
+          {rows.length === 0 && <p className="border-t border-[#eef0f2] py-[14px] text-center text-[12.2px] text-[#64748b]">No answers match these filters.</p>}
+          {rows.map((a) => (
+            <div
+              key={a.id}
+              {...drag.row(a.id)}
+              onClick={() => openPopup(a)}
+              className={`${drag.rowClass(a.id)} grid min-h-[40px] cursor-pointer ${TABLE_COLUMNS} items-center border-t border-[#eef0f2] px-[2px] text-[12.2px] transition ${
+                popup?.id === a.id ? "bg-[#eef3fb]" : "hover:bg-[#f8faf9]"
+              }`}
+            >
+              <DragHandle props={drag.handle(a.id, a.question)} className="mx-auto h-[28px] w-[24px]" />
+              <QuestionCell text={a.question} />
+              <span className="truncate pr-[10px] text-[#0f172a]">{a.topic}</span>
+              <span>
+                <StatusPill status={a.status} />
+              </span>
+              <span className="flex justify-center gap-[5px]">
+                {a.status === "Approved" ? (
+                  <button
+                    type="button"
+                    onClick={(e) => {
+                      e.stopPropagation();
+                      disapprove(a);
+                    }}
+                    aria-label={`Disapprove ${a.question}`}
+                    title="Disapprove: take it out of AI Training → Knowledge"
+                    className={`${ACTION_BUTTON} border-[#f5c98a] bg-[#fff7eb] text-[#b45309] hover:border-[#b45309] hover:bg-[#fdecd2]`}
+                  >
+                    <Undo2 className="h-[16px] w-[16px]" />
+                  </button>
+                ) : (
+                  <button
+                    type="button"
+                    onClick={(e) => {
+                      e.stopPropagation();
+                      approve(a);
+                    }}
+                    aria-label={`Approve ${a.question}`}
+                    title="Approve: save it in AI Training → Knowledge"
+                    className={`${ACTION_BUTTON} border-[#9fd8ae] bg-[#eefaf1] text-[#15803d] hover:border-[#15803d] hover:bg-[#dcf3e3]`}
+                  >
+                    <Check className="h-[17px] w-[17px]" />
+                  </button>
+                )}
+                <button
+                  type="button"
+                  onClick={(e) => {
+                    e.stopPropagation();
+                    openPopup(a);
+                  }}
+                  aria-label={`Edit ${a.question}`}
+                  title="Edit"
+                  className={`${ACTION_BUTTON} border-[#dfe3e8] bg-white text-[#0f172a] hover:border-[#0A2B5E] hover:text-[#0A2B5E]`}
+                >
+                  <Pencil className="h-[15px] w-[15px]" />
+                </button>
+                <button
+                  type="button"
+                  onClick={(e) => {
+                    e.stopPropagation();
+                    remove(a);
+                  }}
+                  aria-label={`Remove ${a.question}`}
+                  title="Remove this answer"
+                  className={`${ACTION_BUTTON} border-[#f3c2c2] bg-white text-[#dc2626] hover:border-[#dc2626] hover:bg-[#fdf2f2]`}
+                >
+                  <Trash2 className="h-[15px] w-[15px]" />
+                </button>
+              </span>
+            </div>
+          ))}
+        </div>
+
+      </div>
+
+      {/* ── Right: review queue + tester ── */}
+      <div className="flex min-h-0 flex-col gap-[15px]">
+        <div className={`${cardClass} px-[16px] pb-[12px] pt-[10px]`}>
+          <div className={`${cardHead} -mx-[16px] -mt-[10px]`}>
+            <CardTitle icon={MessageCircleQuestion} title="Questions Needing Review">
+              <span className="grid h-[20px] min-w-[20px] place-items-center rounded-full bg-[#fde7b0] px-[5px] text-[11.2px] font-bold text-[#92400e]">{queue.length}</span>
+            </CardTitle>
+          </div>
+          <div className="mt-[10px] overflow-hidden rounded-[8px] border border-[#eef0f2]">
+            <div className="grid grid-cols-[220px_1fr_130px] items-center bg-[#f7f8fa] px-[14px] py-[6px] text-[12.2px] text-[#475569]">
+              <span>Question</span>
+              <span>Topic</span>
+              <span className="text-center">Action</span>
+            </div>
+            {queue.length === 0 && <p className="border-t border-[#eef0f2] py-[14px] text-center text-[12.2px] text-[#64748b]">Nothing waiting for review.</p>}
+            {queue.map((item) => (
+              <div key={item.id} className="grid h-[54px] grid-cols-[220px_1fr_130px] items-center border-t border-[#eef0f2] px-[14px] text-[12.2px] text-[#0f172a]">
+                <span className="truncate pr-[8px]">{item.question}</span>
+                <span className="truncate">{item.topic}</span>
+                <button
+                  type="button"
+                  onClick={() => setReviewId(item.id)}
+                  className={`inline-flex h-[34px] items-center justify-center gap-[7px] rounded-[7px] border bg-white text-[12.2px] font-medium transition ${
+                    item.awaiting
+                      ? "border-[#f5c27a] text-[#b45309] hover:bg-[#fffaf0]"
+                      : item.action === "Add Answer"
+                        ? "border-[#9db4d6] text-[#0A2B5E] hover:bg-[#f4f7fb]"
+                        : "border-[#d6dae0] text-[#0f172a] hover:border-[#0A2B5E]"
+                  }`}
+                >
+                  {item.awaiting ? (
+                    "Awaiting Team"
+                  ) : (
+                    <>
+                      {item.action === "Add Answer" && <Plus className="h-[17px] w-[17px]" />}
+                      {item.action}
+                    </>
+                  )}
+                </button>
+              </div>
+            ))}
+          </div>
+        </div>
+
+        <div className={`${cardClass} flex flex-1 flex-col px-[16px] pb-[10px] pt-[10px]`}>
+          <div className={`${cardHead} -mx-[16px] -mt-[10px]`}>
+            <CardTitle icon={FlaskConical} title="Test an Answer" sub="Swati's reply, before publishing" />
+          </div>
+          <div className="mt-[8px] grid grid-cols-[208px_108px_1fr] items-end gap-x-[14px]">
+            <label>
+              <span className={labelClass}>Test Question</span>
+              <input
+                value={test.question}
+                onChange={(e) => setTest({ ...test, question: e.target.value })}
+                onKeyDown={(e) => e.key === "Enter" && runTest()}
+                maxLength={150}
+                className={inputClass}
+              />
+            </label>
+            <div>
+              <span className={labelClass}>Language</span>
+              <Select value={test.language} options={["Hinglish", "English", "Hindi"]} onChange={(language) => setTest({ ...test, language })} label="Language" selectClassName={fieldSelect} />
+            </div>
+            <button
+              type="button"
+              onClick={runTest}
+              className="inline-flex h-[32px] items-center justify-center gap-[10px] rounded-[7px] border border-[#9db4d6] bg-white text-[12.2px] font-medium text-[#0A2B5E] transition hover:bg-[#f4f7fb]"
+            >
+              <Send className="h-[18px] w-[18px] fill-[#0A2B5E]" /> Test Reply
+            </button>
+          </div>
+
+          <div className="mt-[14px] flex-1 rounded-[10px] bg-[#f1f7f2] px-[16px] pt-[40px]">
+            {result && (
+              <div className="flex items-start gap-[16px]">
+                <BotAvatar size={36} />
+                <div className="min-w-0">
+                  <div className="rounded-[10px] bg-white px-[14px] py-[9px] text-[12.2px] leading-snug text-[#0f172a] shadow-sm">{result.text}</div>
+                  <span className="mt-[10px] inline-block rounded-[5px] bg-[#e5e9ec] px-[13px] py-[4px] text-[12.2px] text-[#334155]">Source: {result.source}</span>
+                </div>
+              </div>
+            )}
+          </div>
+
+          <div className="mt-[10px] flex items-center justify-between text-[11.2px]">
+            <span className="flex items-center gap-[10px] text-[#64748b]">
+              <Info className="h-[17px] w-[17px]" /> Answer quality feedback can be reviewed from Overview.
+            </span>
+            <button type="button" onClick={onOpenHistory} className="flex items-center gap-[7px] text-[#1d4ed8] hover:underline">
+              <History className="h-[17px] w-[17px]" /> Version History
+            </button>
+          </div>
+        </div>
+      </div>
+    </div>
+  );
+}

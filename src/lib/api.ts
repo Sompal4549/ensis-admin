@@ -4,7 +4,10 @@ const BASE_API_URL = (
   process.env.NEXT_PUBLIC_API_URL ||
   process.env.NEXT_PUBLIC_API_BASE_URL ||
   "http://localhost:5000"
-).replace(/\/$/, "");
+)
+  .replace(/\/$/, "")
+  // .env may end in "/api" (the chatbot pages need it): /api/v1 is added below, so it must not be doubled
+  .replace(/\/api$/, "");
 
 export const API_URL = BASE_API_URL.endsWith("/api/v1") ? BASE_API_URL : `${BASE_API_URL}/api/v1`;
 export const BACKEND_URL = API_URL.replace(/\/api\/v1$/, "");
