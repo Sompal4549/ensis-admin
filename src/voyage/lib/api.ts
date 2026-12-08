@@ -15,8 +15,8 @@ export const getBackendUrl = (): string => {
 
 // NEXT_PUBLIC_API_URL may be the backend's address with or without "/api"
 export const getApiBaseUrl = (): string => {
-  const url = (process.env.NEXT_PUBLIC_API_URL || getBackendUrl()).replace(//+$/, "");
-  return //api(/v1)?$/.test(url) ? url : `${url}/api`;
+  const url = (process.env.NEXT_PUBLIC_API_URL || getBackendUrl()).replace(/\/+$/, "");
+  return /\/api(\/v1)?$/.test(url) ? url : `${url}/api`;
 };
 
 export const API_BASE_URL = getApiBaseUrl();
